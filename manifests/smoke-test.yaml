@@ -1,0 +1,69 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubeadm-check
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello
+  namespace: kubeadm-check
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: kubeadm-hello
+  template:
+    metadata:
+      labels:
+        app: kubeadm-hello
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: kubeadm-hello
+      containers:
+        - name: nginx
+          image: nginx:1.28.3-alpine
+          ports:
+            - containerPort: 80
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello
+  namespace: kubeadm-check
+spec:
+  selector:
+    app: kubeadm-hello
+  ports:
+    - port: 80
+      targetPort: http
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: http-check
+  namespace: kubeadm-check
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: busybox
+          image: busybox:1.37.0
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              url=http://hello.kubeadm-check.svc.cluster.local/
+              page=$(wget -T 10 -qO- "$url")
+              printf '%s\n' "$page" | grep -F 'Welcome to nginx!'
